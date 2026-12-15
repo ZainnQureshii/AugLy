@@ -21,6 +21,7 @@ install_libsndfile()
 import librosa
 from torchaudio import sox_effects
 from torchaudio.functional import fftconvolve, resample
+from torchaudio.io import AudioEffector, CodecConfig
 
 
 def add_background_noise(
@@ -357,6 +358,95 @@ def clip(
             dst_sample_rate=sample_rate,
             start_sample=start,
             end_sample=end,
+            # pyre-fixme[61]: `func_kwargs` may not be initialized here.
+            **func_kwargs,
+        )
+
+    return audutils.ret_and_save_audio(aug_audio, output_path, sample_rate)
+
+
+def encoding_quality(
+    audio: str | np.ndarray,
+    sample_rate: int = DEFAULT_SAMPLE_RATE,
+    format: str = "mp3",
+    encoder: str | None = None,
+    bit_rate: int | None = None,
+    qscale: int | None = None,
+    output_path: str | None = None,
+    metadata: list[dict[str, Any]] | None = None,
+) -> tuple[np.ndarray, int]:
+    """
+    Degrades the audio quality by round-tripping it through a lossy codec
+
+    This simulates the compression artifacts introduced when audio is re-encoded
+    by a lossy codec -- e.g. when a clip is recorded off a screen/speaker and
+    re-uploaded, or transcoded to MP3/Opus/AAC by an upload pipeline.
+
+    @param audio: the path to the audio or a variable of type np.ndarray that
+        will be augmented
+
+    @param sample_rate: the audio sample rate of the inputted audio
+
+    @param format: the container/codec format to encode into, e.g. "mp3", "ogg"
+        (pair with encoder="opus" or encoder="vorbis"), "webm"
+
+    @param encoder: the encoder to use within the container. If None, the format's
+        default encoder is used (e.g. "mp3" -> libmp3lame). Set e.g. "opus" or
+        "vorbis" when format="ogg"
+
+    @param bit_rate: the constant bit rate in bits/second (e.g. 64000). Lower
+        values yield stronger compression artifacts. Mutually informative with
+        qscale; if both are None the encoder default is used
+
+    @param qscale: variable-bit-rate quality scale passed to the encoder. The
+        valid range is encoder-specific (e.g. 0-9 for MP3, where higher is more
+        lossy)
+
+    @param output_path: the path in which the resulting audio will be stored. If None,
+        the resulting np.ndarray will still be returned
+
+    @param metadata: if set to be a list, metadata about the function execution
+        including its name, the source & dest duration, sample rates, etc. will be
+        appended to the inputted list. If set to None, no metadata will be appended
+
+    @returns: the augmented audio array and sample rate
+    """
+    audio, sample_rate = audutils.validate_and_load_audio(audio, sample_rate)
+
+    if metadata is not None:
+        func_kwargs = deepcopy(locals())
+        func_kwargs.pop("metadata")
+
+    # librosa loads audio as (num_channels, num_samples) for multi-channel and a
+    # 1D (num_samples,) array for mono, but AudioEffector requires a 2D float32
+    # tensor shaped (num_samples, num_channels), so reshape/transpose accordingly.
+    src_ndim = audio.ndim
+    waveform = audio if src_ndim > 1 else audio[np.newaxis, :]
+    waveform_t = torch.from_numpy(np.ascontiguousarray(waveform)).to(torch.float32)
+    waveform_t = waveform_t.transpose(0, 1)
+
+    codec_config = None
+    if bit_rate is not None or qscale is not None:
+        codec_config = CodecConfig(
+            bit_rate=bit_rate if bit_rate is not None else -1,
+            qscale=qscale,
+        )
+
+    effector = AudioEffector(format=format, encoder=encoder, codec_config=codec_config)
+    # Pin the output sample rate so the codec's internal rate (e.g. Opus forces
+    # 48kHz) doesn't leak into the returned audio.
+    aug_t = effector.apply(waveform_t, sample_rate, output_sample_rate=sample_rate)
+
+    aug_audio = aug_t.transpose(0, 1).numpy()
+    if src_ndim == 1:
+        aug_audio = aug_audio[0]
+
+    if metadata is not None:
+        audutils.get_metadata(
+            metadata=metadata,
+            function_name="encoding_quality",
+            dst_audio=aug_audio,
+            dst_sample_rate=sample_rate,
             # pyre-fixme[61]: `func_kwargs` may not be initialized here.
             **func_kwargs,
         )

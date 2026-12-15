@@ -82,6 +82,21 @@ def clip_intensity(duration_factor: float = 1.0, **kwargs) -> float:
     )
 
 
+def encoding_quality_intensity(
+    bit_rate: int | None = None, qscale: int | None = None, **kwargs
+) -> float:
+    # Lower bit rate (or higher qscale) => more lossy => higher intensity.
+    if bit_rate is not None:
+        max_bit_rate_val = 256000.0
+        return min(
+            max((max_bit_rate_val - bit_rate) / max_bit_rate_val, 0.0) * 100.0, 100.0
+        )
+    if qscale is not None:
+        max_qscale_val = 9.0
+        return min((qscale / max_qscale_val) * 100.0, 100.0)
+    return 100.0
+
+
 def harmonic_intensity(**kwargs) -> float:
     return 100.0
 

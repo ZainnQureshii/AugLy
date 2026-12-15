@@ -7,6 +7,7 @@
 
 import unittest
 
+import numpy as np
 from augly import audio as audaugs
 from augly.tests.audio_tests.base_unit_test import BaseAudioUnitTest
 
@@ -28,6 +29,39 @@ class FunctionalAudioUnitTest(BaseAudioUnitTest):
 
     def test_clip(self):
         self.evaluate_function(audaugs.clip, offset_factor=0.25, duration_factor=0.5)
+
+    def test_encoding_quality(self):
+        # Codec output is not bit-exact across ffmpeg versions, so instead of
+        # comparing against a reference wav we assert the round-trip preserves
+        # shape/sample rate and populates metadata. "mp4" carries AAC (its
+        # default encoder is the native ffmpeg "aac").
+        for format in ("mp3", "mp4"):
+            for i, audio in enumerate(self.audios):
+                sample_rate = self.sample_rates[i]
+                num_channels = 1 if audio.ndim == 1 else audio.shape[0]
+
+                metadata = []
+                aug_audio, aug_sr = audaugs.encoding_quality(
+                    audio,
+                    sample_rate,
+                    format=format,
+                    bit_rate=32000,
+                    metadata=metadata,
+                )
+
+                self.assertEqual(aug_sr, sample_rate)
+                self.assertEqual(aug_audio.ndim, audio.ndim)
+                aug_channels = 1 if aug_audio.ndim == 1 else aug_audio.shape[0]
+                self.assertEqual(aug_channels, num_channels)
+                self.assertTrue(np.isfinite(aug_audio).all())
+                self.assertEqual(metadata[-1]["name"], "encoding_quality")
+                self.assertIsInstance(metadata[-1]["intensity"], float)
+
+        # qscale (variable bit rate) path
+        aug_audio, aug_sr = audaugs.encoding_quality(
+            self.audios[0], self.sample_rates[0], format="mp3", qscale=7
+        )
+        self.assertEqual(aug_sr, self.sample_rates[0])
 
     def test_harmonic(self):
         self.evaluate_function(audaugs.harmonic, kernel_size=31, power=2.0, margin=1.0)

@@ -293,6 +293,66 @@ class Clip(BaseTransform):
         )
 
 
+class EncodingQuality(BaseTransform):
+    def __init__(
+        self,
+        format: str = "mp3",
+        encoder: str | None = None,
+        bit_rate: int | None = None,
+        qscale: int | None = None,
+        p: float = 1.0,
+    ) -> None:
+        """
+        @param format: the container/codec format to encode into, e.g. "mp3", "ogg"
+            (pair with encoder="opus" or encoder="vorbis"), "webm"
+
+        @param encoder: the encoder to use within the container. If None, the format's
+            default encoder is used
+
+        @param bit_rate: the constant bit rate in bits/second. Lower values yield
+            stronger compression artifacts
+
+        @param qscale: variable-bit-rate quality scale passed to the encoder; the
+            valid range is encoder-specific
+
+        @param p: the probability of the transform being applied; default value is 1.0
+        """
+        super().__init__(p)
+        self.format = format
+        self.encoder = encoder
+        self.bit_rate = bit_rate
+        self.qscale = qscale
+
+    def apply_transform(
+        self,
+        audio: np.ndarray,
+        sample_rate: int,
+        metadata: list[dict[str, Any]] | None = None,
+    ) -> tuple[np.ndarray, int]:
+        """
+        Degrades the audio quality by round-tripping it through a lossy codec
+
+        @param audio: the audio array to be augmented
+
+        @param sample_rate: the audio sample rate of the inputted audio
+
+        @param metadata: if set to be a list, metadata about the function execution
+            including its name, the source & dest duration, sample rates, etc. will be
+            appended to the inputted list. If set to None, no metadata will be appended
+
+        @returns: the augmented audio array and sample rate
+        """
+        return F.encoding_quality(
+            audio,
+            sample_rate,
+            format=self.format,
+            encoder=self.encoder,
+            bit_rate=self.bit_rate,
+            qscale=self.qscale,
+            metadata=metadata,
+        )
+
+
 class Harmonic(BaseTransform):
     def __init__(
         self,
